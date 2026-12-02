@@ -68,7 +68,7 @@ var (
 	gRobinIndex   atomic.Uint64
 
 	// gConnWg 跟踪所有已接受连接的处理 goroutine，供优雅关闭排空使用。
-	gConnWg sync.WaitGroup
+	gConnWg = newDrainWaitGroup()
 
 	// 运行时计数器，供 /stats 观测端点读取。
 	gStartTime           atomic.Int64 // 进程启动时刻 unix nano，0 表示未初始化
@@ -309,21 +309,13 @@ func serve(sigCtx, drainCtx context.Context, ln *net.TCPListener) {
 
 // waitForDrain 等待所有存量连接结束；timeout<=0 时不等待。
 // 返回 true 表示在超时前全部自然结束，false 表示超时需要强制关闭。
+// 超时路径不会留下仍阻塞在 Wait 上的 goroutine，因此调用方可在强制关闭后
+// （或测试中复用全局计数器时）立即再次 Add。
 func waitForDrain(timeout time.Duration) bool {
 	if timeout <= 0 {
 		return false
 	}
-	done := make(chan struct{})
-	go func() {
-		gConnWg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return true
-	case <-time.After(timeout):
-		return false
-	}
+	return gConnWg.WaitTimeout(timeout)
 }
 
 // shutdownTimeout 返回关闭时的排空等待时长；0 表示不等待立即强制关闭。
