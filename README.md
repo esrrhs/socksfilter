@@ -7,6 +7,10 @@
 [<img src="https://img.shields.io/docker/pulls/esrrhs/socksfilter">](https://hub.docker.com/repository/docker/esrrhs/socksfilter)
 [<img src="https://img.shields.io/github/actions/workflow/status/esrrhs/socksfilter/go.yml?branch=master">](https://github.com/esrrhs/socksfilter/actions)
 
+> **Disclaimer.** This project is intended only for network protocol research, connectivity testing on weak networks, and diagnostics in environments you are authorized to operate. Do not use it in any way that violates local laws or regulations, bypasses billing systems, or accesses networks without authorization. The authors accept no liability for misuse.
+>
+> **Empty shell by design.** socksfilter ships with **no** nodes, **no** domain lists and **no** GeoIP database. Routing rules are generic modules you load yourself (`-direct_domains`, `-file`). Any third-party list or database you use is a *Third-party project, not audited or maintained by this repo*.
+
 A lightweight SOCKS5 traffic routing and aggregation proxy filter.
 
 ## Features
@@ -14,9 +18,9 @@ A lightweight SOCKS5 traffic routing and aggregation proxy filter.
 * **Full UDP Relay & Forwarding**: Transparently routes UDP datagrams: domestic and private destinations are relayed directly, while foreign destinations are forwarded through upstream SOCKS5 proxies using UDP ASSOCIATE relaying with load balancing.
 * **Smart Traffic Routing & Bypass**:
   * **Unified `gohome/dns` Engine**: Powered by `gohome/dns` with zero-config defaults, anti-pollution parallel queries, and instant bypass classification.
-  * **Domestic Domain Whitelist Direct**: Built-in accelerated domain whitelist (`accelerated-domains.china.conf`) and domain suffix tree for instantaneous direct connection.
+  * **User-supplied Direct Domain List**: Load your own domain list with `-direct_domains` (one domain per line, or dnsmasq `server=/name/addr` lines); matches use a domain suffix tree for instantaneous direct connection. No list is bundled.
   * **Private & LAN IP Direct**: Automatically identifies and bypasses private IP ranges (e.g. `127.0.0.1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).
-  * **GeoIP Country Filtering**: Filters based on destination IP country code (default `CN`). Matches connect directly; non-matches are routed to upstream SOCKS5 servers.
+  * **GeoIP Country Filtering**: Filters based on destination IP country code (default `CN`, configurable with `-skip`) using a country `.mmdb` database you supply via `-file`. Matches connect directly; non-matches are routed to upstream SOCKS5 servers.
   * **High-Performance DNS Cache**: Built-in multi-core concurrent LRU cache and singleflight deduplication to reduce redundant DNS lookups.
 * **Upstream SOCKS5 Authentication**: Forwards username/password credentials (RFC 1929) to upstream SOCKS5 servers for both TCP CONNECT and UDP ASSOCIATE.
 * **JSON Config File**: `-config file.json` can supply every flag; explicit command-line flags take precedence.
@@ -39,7 +43,7 @@ A lightweight SOCKS5 traffic routing and aggregation proxy filter.
 ## Usage
 
 ### Command Line
-Listen on port 1080, bypass CN traffic directly, and route non-CN traffic through backend SOCKS5 servers:
+Listen on port 1080, connect directly to destinations in the `-skip` country (needs your own `-file` database), and route the rest through backend SOCKS5 servers:
 ```bash
 ./socksfilter -s "yourserver1:1080 yourserver2:1080 yourserver3:1080"
 ```
@@ -84,13 +88,13 @@ docker run --name socksfilter -d --restart=always \
   esrrhs/socksfilter -s "yourserver1:1080 yourserver2:1080 yourserver3:1080"
 ```
 
-**Option 3: Mount custom rules or GeoIP database**
+**Option 3: Mount your own rules / GeoIP database (not bundled)**
 ```bash
 docker run --name socksfilter -d --restart=always \
   -p 1080:1080 \
   -v $(pwd)/GeoLite2-Country.mmdb:/app/GeoLite2-Country.mmdb \
-  -v $(pwd)/accelerated-domains.china.conf:/app/accelerated-domains.china.conf \
-  esrrhs/socksfilter -s "yourserver1:1080 yourserver2:1080 yourserver3:1080"
+  -v $(pwd)/direct-domains.txt:/app/direct-domains.txt \
+  esrrhs/socksfilter -file /app/GeoLite2-Country.mmdb -direct_domains /app/direct-domains.txt -s "yourserver1:1080 yourserver2:1080 yourserver3:1080"
 ```
 
 ### Build and Development
@@ -105,11 +109,8 @@ make test
 # Build lightweight Docker image
 make docker
 
-# Cross-compile and package release zips (bundles GeoIP and domain rules)
+# Cross-compile and package release zips (binary + README/LICENSE only)
 make pack
-
-# Update China domain rules from upstream
-make update-rules
 
 # Clean build artifacts
 make clean
@@ -123,14 +124,14 @@ Usage of ./socksfilter:
     	cache expire seconds for dns (default 3600)
   -cache_size int
     	cache size for dns (default 1000)
-  -china_domains string
-    	china domains file (default "accelerated-domains.china.conf")
+  -direct_domains string
+    	user-supplied domain list to connect directly; none is bundled (alias: -china_domains)
   -config string
     	load flags from a JSON config file; explicit command-line flags take precedence
   -dial-timeout int
     	tcp dial timeout in seconds for upstream and direct targets (default 10)
   -file string
-    	ip file (default "GeoLite2-Country.mmdb")
+    	user-supplied country GeoIP database (.mmdb) used with -skip; not bundled (default "GeoLite2-Country.mmdb")
   -health-check-interval int
     	upstream health check interval in seconds, 0 to disable (default 30)
   -health-check-timeout int

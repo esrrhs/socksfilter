@@ -43,8 +43,8 @@ var (
 	udpIdleTimeoutSec  = flag.Int("udp-idle-timeout", 300, "idle timeout in seconds for udp associations, 0 to disable")
 	tcpKeepaliveSec    = flag.Int("tcp-keepalive", 30, "tcp keepalive idle time in seconds for client and upstream connections, 0 to disable")
 	shutdownTimeoutSec = flag.Int("shutdown-timeout", 10, "grace period in seconds to wait for in-flight connections on shutdown, 0 to force close immediately")
-	filename           = flag.String("file", "GeoLite2-Country.mmdb", "ip file")
-	chinaDomains       = flag.String("china_domains", "accelerated-domains.china.conf", "china domains file")
+	filename           = flag.String("file", "GeoLite2-Country.mmdb", "user-supplied country GeoIP database (.mmdb) used with -skip; not bundled")
+	chinaDomains       = flag.String("direct_domains", "", "user-supplied domain list to connect directly (one domain per line, or dnsmasq server=/name/addr lines); none is bundled")
 	cache_size         = flag.Int("cache_size", 1000, "cache size for dns")
 	cache_expire       = flag.Int("cache_expire", 3600, "cache expire seconds for dns")
 	loglevel           = flag.String("loglevel", "info", "log level")
@@ -715,10 +715,17 @@ func handleReadyz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(body))
 }
 
+var gGeoipLoaded bool
+
+func init() {
+	flag.StringVar(chinaDomains, "china_domains", "", "deprecated alias of -direct_domains")
+}
+
 func init_env() {
 	err := thirdparty.LoadGeoip2(*filename)
+	gGeoipLoaded = err == nil
 	if err != nil {
-		loggo.Error("Load Sock5 ip file ERROR: %s", err.Error())
+		loggo.Error("Load Sock5 ip file ERROR (supply your own country .mmdb with -file; none is bundled): %s", err.Error())
 	}
 
 	gDnsCache = lru.NewLRUMultiCache[string, string](
@@ -745,6 +752,9 @@ func init_env() {
 
 func load_china_domains() {
 	gChinaDomains = make(map[string]bool)
+	if *chinaDomains == "" {
+		return // 未配置直连域名列表（本项目不内置任何规则）
+	}
 	file, err := os.Open(*chinaDomains)
 	if err != nil {
 		loggo.Error("load_china_domains read file error: %s", err)
@@ -761,6 +771,8 @@ func load_china_domains() {
 				host := params[1]
 				gChinaDomains[host] = true
 			}
+		} else if line != "" && !strings.HasPrefix(line, "#") && !strings.ContainsAny(line, " \t/") {
+			gChinaDomains[strings.ToLower(strings.TrimSuffix(line, "."))] = true // 每行一个域名
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -886,6 +898,10 @@ func need_proxy(addr string) bool {
 		return false
 	}
 
+	if !gGeoipLoaded {
+		// 未加载 GeoIP 库（本项目不内置）：无法按国家判定，保持“出错即直连”的既有语义。
+		return false
+	}
 	ret, err := thirdparty.GetGeoipCountryIsoCode(taddr)
 	if err != nil {
 		return false

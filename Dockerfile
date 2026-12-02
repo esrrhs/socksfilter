@@ -19,8 +19,7 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY --from=build-env /app/socksfilter /app/socksfilter
-COPY GeoLite2-Country.mmdb /app/GeoLite2-Country.mmdb
-COPY accelerated-domains.china.conf /app/accelerated-domains.china.conf
+# 不内置任何规则/GeoIP 数据：运行时通过 -v 挂载自己的文件并用 -file / -direct_domains 指定
 
 EXPOSE 1080
 

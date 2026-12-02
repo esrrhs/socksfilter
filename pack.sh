@@ -2,7 +2,7 @@
 set -e
 
 NAME="socksfilter"
-DATA_FILES=("GeoLite2-Country.mmdb" "accelerated-domains.china.conf" "README.md" "LICENSE")
+DATA_FILES=("README.md" "LICENSE")
 VERSION=$(git describe --tags --always 2>/dev/null || echo "0.5.0")
 LDFLAGS="-s -w -X main.version=${VERSION}"
 
